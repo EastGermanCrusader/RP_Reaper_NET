@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reaper Net • Main</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
+<style>
+  :root{--gold:#ffd700}
+  html,body{height:100%;margin:0;background:#000;color:var(--gold);font-family:'Orbitron',system-ui,sans-serif;overflow-x:hidden}
+
+  /* Ebenen */
+  #bg{position:fixed;inset:0;z-index:0;background:url('./back.gif') center/cover no-repeat}
+  #veil{position:fixed;inset:0;z-index:1;background:#000;transition:opacity .12s linear}
+
+  /* gesamter UI-Block, der verzehrt wird */
+  #ui{position:relative;z-index:4;will-change:filter}
+
+  header{position:sticky;top:0;left:0;right:0;height:56px;background:rgba(0,0,0,.8);display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid rgba(255,215,0,.2)}
+  .brand{font-weight:800}
+  nav a{color:var(--gold);text-decoration:none;margin-left:18px;opacity:.9}
+  nav a:hover{opacity:1;text-decoration:underline}
+
+  main{min-height:120vh;display:flex;align-items:center;justify-content:center;padding-top:24vh}
+  .hero{font-size:clamp(28px,4vw,42px);text-align:center}
+
+  /* Glitch: horizontale Slices, rein horizontaler Versatz */
+  body.glitch #ui{
+    filter:url(#sliceShift)
+           drop-shadow(1px 0 0 #0ff)
+           drop-shadow(-1px 0 0 #f0f)
+           contrast(1.2) saturate(1.2);
+  }
+  body.glitch #veil{opacity:0} /* back.gif sichtbar */
+
+  /* -------- Portal + Logo (ohne Ringe/Loader) -------- */
+  #portal{position:fixed;inset:0;display:grid;place-items:center;z-index:5;pointer-events:none}
+  #portal .wrap{position:relative;width:min(42vmin,420px);aspect-ratio:1/1;display:grid;place-items:center}
+  #portal img{width:70%;opacity:0;transform:translateY(30vh) scale(.92);
+              filter:drop-shadow(0 6px 18px rgba(0,0,0,.8))}
+
+  /* Portal-Intro */
+  body.intro #portal{animation:risePortal 1.1s cubic-bezier(.1,.8,.15,1) both}
+  body.intro #portal img{animation:logoRise 1.2s .05s cubic-bezier(.2,.7,.2,1) both}
+
+  @keyframes logoRise{from{opacity:0;transform:translateY(30vh) scale(.92)}to{opacity:1;transform:translateY(0) scale(1)}}
+  @keyframes risePortal{from{transform:translateY(40vh);opacity:0}to{transform:translateY(0);opacity:1}}
+</style>
+</head>
+<body>
+  <!-- Glitch-Filter -->
+  <svg width="0" height="0" style="position:absolute">
+    <filter id="sliceShift" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence id="noise" type="fractalNoise" baseFrequency="0 0.18" numOctaves="1" seed="7" result="n"/>
+      <feComponentTransfer in="n" result="q">
+        <feFuncR type="discrete" tableValues="0 0.25 0.5 0.75 1"/>
+        <feFuncG type="discrete" tableValues="0 0 0 0 0"/>
+        <feFuncB type="discrete" tableValues="0 0 0 0 0"/>
+        <feFuncA type="table" tableValues="1 1"/>
+      </feComponentTransfer>
+      <feDisplacementMap id="disp" in="SourceGraphic" in2="q" scale="36" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </svg>
+
+  <div id="bg" aria-hidden="true"></div>
+  <div id="veil" aria-hidden="true"></div>
+
+  <div id="ui">
+    <header>
+      <div class="brand">Reaper Net</div>
+      <nav><a href="#">Chat</a><a href="#">Markt</a><a href="#">AGBs</a></nav>
+    </header>
+
+    <!-- Portal + Logo (nur Bild) -->
+    <div id="portal" aria-hidden="true">
+      <div class="wrap">
+        <img src="./logo.png" alt="Reaper Net Logo">
+      </div>
+    </div>
+
+    <main><div class="hero">Reaper Net</div></main>
+  </div>
+
+  <audio id="mus" src="./music.mp3" preload="auto"></audio>
+
+<script>
+/* Audio erst nach Interaktion */
+let armed=true; addEventListener('mousemove',()=>{ if(armed){armed=false; mus.play().catch(()=>{});} },{once:true});
+
+/* Seite: Portal-Intro auslösen */
+document.addEventListener('DOMContentLoaded',()=>{
+  document.body.classList.add('intro');
+});
+
+/* Glitch: 50/50 alle 5 s, 1 s aktiv mit Noise-Updates */
+const turb=document.getElementById('noise');
+const disp=document.getElementById('disp');
+let busy=false;
+setInterval(()=>{ if(Math.random()<0.5) triggerGlitch(); }, 5000);
+
+function triggerGlitch(){
+  if(busy) return; busy=true;
+  document.body.classList.add('glitch');
+  let t=0; const h=setInterval(()=>{
+    turb.setAttribute('seed', String((Math.random()*1000)|0));
+    turb.setAttribute('baseFrequency', `0 ${(0.12+Math.random()*0.35).toFixed(3)}`);
+    disp.setAttribute('scale', String(20+Math.random()*60));
+    if(++t>=10){ clearInterval(h); document.body.classList.remove('glitch'); busy=false; }
+  },100);
+}
+</script>
+</body>
+</html>
