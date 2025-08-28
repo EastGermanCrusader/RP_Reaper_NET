@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Reaper Net • Chat</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{--gold:#ffd700}
+html,body{height:100%;margin:0;background:#000;color:var(--gold);font-family:'Orbitron',system-ui,sans-serif;overflow-x:hidden}
+
+/* Ebenen */
+#bg{position:fixed;inset:0;z-index:0;background:url('./back.gif') center/cover no-repeat}
+#veil{position:fixed;inset:0;z-index:1;background:#000;transition:opacity .12s linear}
+
+/* UI */
+#ui{position:relative;z-index:4;display:flex;flex-direction:column;min-height:100vh;will-change:filter}
+header{position:sticky;top:0;height:56px;background:rgba(0,0,0,.85);display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid rgba(255,215,0,.2)}
+.brand{font-weight:800}
+nav a{color:var(--gold);text-decoration:none;margin-left:18px;opacity:.9}
+nav a:hover{opacity:1;text-decoration:underline}
+
+main{flex:1;display:flex;flex-direction:column;max-width:980px;margin:0 auto;width:100%;gap:12px;padding:16px}
+
+/* Chatfenster */
+.messages{flex:1;min-height:0;border:1px solid rgba(255,215,0,.18);border-radius:10px;padding:12px;overflow:auto;background:rgba(0,0,0,.35)}
+.message{padding:8px 10px;border-left:3px solid rgba(255,215,0,.25);margin:6px 0;background:rgba(255,215,0,.05);border-radius:6px}
+.message .meta{font-size:12px;opacity:.7;margin-bottom:4px}
+.message .nick{font-weight:800}
+.message .time{float:right}
+.message .text{white-space:pre-wrap;word-break:break-word}
+
+/* Composer: Nick links, Text rechts */
+.composer{display:grid;grid-template-columns:220px 1fr auto;gap:10px;align-items:center}
+#nick,#input{background:#050505;color:var(--gold);border:1px solid rgba(255,215,0,.25);border-radius:8px;padding:12px}
+#send{background:var(--gold);color:#000;border:0;border-radius:8px;padding:12px 16px;font-weight:800;cursor:pointer}
+#send:disabled{opacity:.6;cursor:not-allowed}
+
+/* Glitch */
+body.glitch #ui{filter:url(#sliceShift) drop-shadow(1px 0 0 #0ff) drop-shadow(-1px 0 0 #f0f) contrast(1.2) saturate(1.2)}
+body.glitch #veil{opacity:0}
+
+/* Scrollbar */
+.messages::-webkit-scrollbar{height:10px;width:10px}
+.messages::-webkit-scrollbar-thumb{background:rgba(255,215,0,.25);border-radius:10px}
+</style>
+</head>
+<body>
+<!-- Glitch-Filter -->
+<svg width="0" height="0" style="position:absolute">
+  <filter id="sliceShift" x="-20%" y="-20%" width="140%" height="140%">
+    <feTurbulence id="noise" type="fractalNoise" baseFrequency="0 0.18" numOctaves="1" seed="7" result="n"/>
+    <feComponentTransfer in="n" result="q">
+      <feFuncR type="discrete" tableValues="0 0.25 0.5 0.75 1"/>
+      <feFuncG type="discrete" tableValues="0 0 0 0 0"/>
+      <feFuncB type="discrete" tableValues="0 0 0 0 0"/>
+      <feFuncA type="table" tableValues="1 1"/>
+    </feComponentTransfer>
+    <feDisplacementMap id="disp" in="SourceGraphic" in2="q" scale="36" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
+<div id="bg" aria-hidden="true"></div>
+<div id="veil" aria-hidden="true"></div>
+
+<div id="ui">
+  <header>
+    <div class="brand">Reaper Net</div>
+    <nav><a href="./chat.html">Chat</a><a href="./market.html">Markt</a><a href="#">AGBs</a></nav>
+  </header>
+
+  <main>
+    <div class="messages" id="messages" aria-live="polite"></div>
+    <div class="composer">
+      <input id="nick" placeholder="Dein Nick (nur diese Sitzung)" maxlength="24" autocomplete="off">
+      <input id="input" type="text" placeholder="Nachricht… Enter sendet" maxlength="800" autocomplete="off">
+      <button id="send">Senden</button>
+    </div>
+  </main>
+</div>
+
+<script>
+// API-URL deines Workers
+const API='https://reaper-bord.luisweider0.workers.dev/api';
+
+/* Glitch */
+const turb=document.getElementById('noise'), disp=document.getElementById('disp'); let busy=false;
+setInterval(()=>{ if(Math.random()<0.5){ if(busy) return; busy=true; document.body.classList.add('glitch');
+  let t=0,h=setInterval(()=>{ turb.setAttribute('seed', String((Math.random()*1000)|0));
+    turb.setAttribute('baseFrequency',`0 ${(0.12+Math.random()*0.35).toFixed(3)}`);
+    disp.setAttribute('scale', String(20+Math.random()*60));
+    if(++t>=10){ clearInterval(h); document.body.classList.remove('glitch'); busy=false; }},100); }},5000);
+
+/* Chat-Logik (Polling) */
+const messagesEl=document.getElementById('messages');
+const nickEl=document.getElementById('nick');
+const inputEl=document.getElementById('input');
+const sendBtn=document.getElementById('send');
+
+function addMessage(nick,text,time){
+  const wrap=document.createElement('div'); wrap.className='message';
+  const dt=time?new Date(time):new Date();
+  wrap.innerHTML=`<div class="meta"><span class="nick"></span><span class="time">${dt.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span></div><div class="text"></div>`;
+  wrap.querySelector('.nick').textContent=nick||'Unbenannt';
+  wrap.querySelector('.text').textContent=text; // sicher: kein HTML
+  messagesEl.appendChild(wrap); messagesEl.scrollTop=messagesEl.scrollHeight;
+}
+
+let last=0;
+async function poll(){
+  try{
+    const r=await fetch(`${API}/messages?after=${last}&limit=100`,{cache:'no-store'});
+    if(r.ok){
+      const {items}=await r.json();
+      for(const m of items){ addMessage(m.nick,m.text,m.time); last=Math.max(last,m.id); }
+    }
+  }catch{}
+  setTimeout(poll,1200);
+}
+poll();
+
+async function send(){
+  const nick=(nickEl.value||'').trim();
+  const text=(inputEl.value||'').trim();
+  if(!nick){ nickEl.focus(); return; }
+  if(!text) return;
+  try{
+    await fetch(`${API}/send`,{
+      method:'POST',
+      headers:{'content-type':'application/json'},
+      body:JSON.stringify({nick,text,time:Date.now(),id:Math.random().toString(36).slice(2)})
+    });
+    inputEl.value='';
+  }catch{}
+}
+sendBtn.onclick=send;
+inputEl.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); send(); }});
+</script>
+</body>
+</html>
